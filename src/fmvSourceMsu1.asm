@@ -18,7 +18,6 @@
             .import     FmvBuffer
 
             .export     FmvSourceMsu1
-            .export     FmvSourceMsu1_startMSU1Address
 
 FMV_SOURCE_DMA_ABUS_L   = $2001
 FMV_SOURCE_DMA_ABUS_B   = $00
@@ -43,11 +42,6 @@ FmvSourceMsu1:
     .word 8*32  ; palSize
     .byte $00   ; mapSkip set to false
     .word $0600 ; mapSize
-
-.segment "BSS"
-
-FmvSourceMsu1_startMSU1Address:
-    .res 4
 
 .SEGMENT "CODE"
 
@@ -290,36 +284,10 @@ skipPal:
 .endproc
 
 .proc procPlayVideo
-    phx
-    phy 
-
-    ldx FmvSourceMsu1_startMSU1Address
-    ldy FmvSourceMsu1_startMSU1Address+2
-    jsr Msu1Seek
-
-    ply
-    plx
     rts
 .endproc
 
 .proc procPauseVideo
-    phx
-    phy 
-
-    ; WARNING Reading the MSU_ADDRESS is not possible
-    ; TMP fixed with setting 0 like STOP
-    
-    ;ldx MSU_ADRESS
-    ;stx FmvSourceMsu1_startMSU1Address
-    ;ldx MSU_ADRESS+2
-    ;stx FmvSourceMsu1_startMSU1Address+2
-
-    ldx #$0000
-    stx FmvSourceMsu1_startMSU1Address
-    stx FmvSourceMsu1_startMSU1Address+2
-    
-    ply
-    plx
     rts
 .endproc
 
@@ -328,8 +296,8 @@ skipPal:
     phy 
 
     ldx #$0000
-    stx FmvSourceMsu1_startMSU1Address
-    stx FmvSourceMsu1_startMSU1Address+2
+    ldy #$0000
+    jsr Msu1Seek
     
     ply
     plx

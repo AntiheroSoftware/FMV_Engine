@@ -18,6 +18,8 @@ FRAME_MAP_VRAM_ADDRESS = $6000
     STARTING    = $01
     STOPPED     = $02
     STOPPING    = $03
+    PAUSING     = $04
+    PAUSED      = $05
 .endscope
 
 .struct FmvFrameClass

@@ -22,6 +22,8 @@
             .export     _NMIHandler
             .export     _preInit
 
+            .export updateVideoStatusFromPad
+
 .segment "RODATA"
 
 staticMap:
@@ -48,7 +50,7 @@ staticMap:
 
   m_FmvInit FpsConfig::NTSC_30, VerticalAlign::CENTER, Msu1 
 
-  ;m_FmvInit FpsConfig::NTSC_24, VerticalAlign::CENTER, Msu1 
+  ;m_FmvInit FpsConfig::NTSC_24, VerticalAlign::TOP, Msu1 
 
   ;STATIC_MAP_BANK = .bankbyte(staticMap)
   ;STATIC_MAP_ADDRESS = .loword(staticMap)
@@ -60,30 +62,13 @@ staticMap:
   ;jsr FmvSfxHelper::setSCMRegister
 
 infiniteLoop:
-  ;jsr waitForVBlank 
-  ; WaitVBlank_Polling:
-  ;   LDA $4212       ; Lire le registre d'état du balayage (HVBJOY)
-  ;   AND #$80        ; Isoler le bit 7 (VBlank status)
-  ;   BEQ WaitVBlank_Polling ; Si = 0, on n'est pas en VBlank, on boucle 
 
 waitVBlank:
   jsr FmvHelper::waitVBlank
   beq waitVBlank
 
-
-	; Wait time before reading pad
-	; .repeat 32
-	; 	nop
-	; .endrepeat
-
-  ;jsr readPad1
   jsr updateVideoStatusFromPad
   jsr FmvHelper::discardVBlank
-
-  ;  WaitVBlank_EndPolling:
-  ;   LDA $4212       ; Lire le registre d'état du balayage (HVBJOY)
-  ;   AND #$80        ; Isoler le bit 7 (VBlank status)
-  ;   BNE WaitVBlank_EndPolling ; Si = 0, on n'est pas en VBlank, on boucle 
 
   bra infiniteLoop
 
@@ -97,15 +82,27 @@ checkButtonA:
 	cmp #PAD_HIGH_A
 	bne checkButtonB
 
+  ; Reset padFirstPushDataHigh1 value since we only readpad odd frames
+  lda #$00
+  sta padFirstPushDataHigh1
+
 	; Handle Play / Pause
 	jsr FmvHelper::getVideoStatus
 	cmp #FmvVideoStatus::PLAYING
 	bne checkVideoStatusStopped
-	jsr FmvHelper::pauseVideo
 
-	bra exit
+	jsr FmvHelper::pauseVideo
+  bra exit
+
 checkVideoStatusStopped:
 	cmp #FmvVideoStatus::STOPPED
+	bne checkVideoStatusPaused
+
+	jsr FmvHelper::playVideo
+	bra exit
+
+checkVideoStatusPaused:
+	cmp #FmvVideoStatus::PAUSED
 	bne exit
 	jsr FmvHelper::playVideo
 	bra exit
@@ -115,6 +112,11 @@ checkButtonB:
 	lda padFirstPushDataLow1
 	cmp #PAD_LOW_B
 	bne exit
+
+  ; Reset padFirstPushDataLow1 value since we only readpad odd frames
+  lda #$00
+  sta padFirstPushDataLow1
+
 	jsr FmvHelper::stopVideo
 
 exit:

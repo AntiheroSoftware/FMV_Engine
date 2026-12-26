@@ -168,6 +168,7 @@ wait:
 .export     playVideo
 .export     pauseVideo
 .export     stopVideo
+.export     forceStopVideo
 
 .endscope
 
@@ -636,12 +637,33 @@ skipPal:
     ; Check if video is stopped or paused
     lda FmvClass::videoStatus
     cmp #FmvVideoStatus::STOPPED
-    bne videoIsPlaying
+    beq videoNotPlaying
+    cmp #FmvVideoStatus::PAUSED
+    beq videoIsPaused
+    
+    bra videoIsPlaying
 
+videoIsPaused:
+    lda a:verticalAlignOffset
+    beq hdmaExtraConfigSkipPaused
+
+    ; Reset HDMA for starting on random scanline
+    lda #$01
+    
+    sta $431A
+    ldx $4312
+    stx $4318
+
+    sta $437A
+    ldx $4372
+    stx $4378
+hdmaExtraConfigSkipPaused:
+    lda #%10000010
+    sta $420C
+
+videoNotPlaying:
     ; Video is not playing -> exit function
     unsetThis_DP
-
-    ;setINIDSP $0f                ; Disable forced VBlank + full brightness
 
     plx
     pla
@@ -706,12 +728,15 @@ frameSkip:
     ; Check if video is stopped or paused
     lda FmvClass::videoStatus
     cmp #FmvVideoStatus::STOPPED
-    bne videoIsPlaying
+    beq videoNotPlaying
+    cmp #FmvVideoStatus::PAUSED
+    beq videoNotPlaying
 
+    bra videoIsPlaying
+
+videoNotPlaying:
     ; Video is not playing -> exit function
     unsetThis_DP
-
-    ;setINIDSP $80   				; Enable forced VBlank
 
     plx
     pla
@@ -746,6 +771,8 @@ updateEvenFrame:
     jsr _DmaStreamPalette
     ; --- Update dmaStreamStatus
     jsr _DmaStreamStatusUpdate
+    ; Read first pad
+    jsr readPad1
 
 exit:
 frameSkip:
@@ -756,15 +783,23 @@ frameSkip:
     rts
 .endproc
 
-; DONE
+; DONEjsr readPad1
 .proc __IRQ_FmvNextFrame
     pha
     phx
 
     setThis_DP FmvObject
 
-    ; TODO SOMETHING IS WRONG first push isn't working
-    jsr readPad1
+    ; Check if frame is over
+    ; HdmaStatus and DmaStatus are 2 
+    ; Don't change videoStatus if frame isn't over
+    m_setCurrentFrameToX
+    m_getHdmaStatus
+    cmp #$02
+    bne videoIsPlaying
+    m_getDmaStatus
+    cmp #$02
+    bne videoIsPlaying
 
     ; Check if video is stopped or paused
     lda FmvClass::videoStatus
@@ -779,13 +814,35 @@ frameSkip:
 
 checkVideoIsStopping:
     cmp #FmvVideoStatus::STOPPING   ; Video is not playing or starting, check if STOPPING
-    bne videoNotPlaying
+    bne checkVideoIsPausing
 
     lda #FmvVideoStatus::STOPPED    ; If STOPPING
     sta FmvClass::videoStatus       ; Switch to STOPPED
+    bra videoNotPlaying
+
+checkVideoIsPausing:
+    cmp #FmvVideoStatus::PAUSING    ; Video is not playing or starting, check if PAUSING
+    bne videoNotPlaying
+
+    lda #FmvVideoStatus::PAUSED     ; If PAUSING
+    sta FmvClass::videoStatus       ; Switch to PAUSED
+
+    ; When pausing we need to finish to set the frame
+    cpx #.LOWORD(FmvClass::frameOdd)
+    beq updateFrameOdd
+
+updateFrameEven:
+    setBG12NBA FRAME_EVEN_TILE_VRAM_ADDRESS, $00
+    bra videoNotPlaying
+
+updateFrameOdd:
+    setBG12NBA FRAME_ODD_TILE_VRAM_ADDRESS, $00
 
 videoNotPlaying:
     unsetThis_DP
+
+    ; Read first pad
+    jsr readPad1
 
     plx
     pla
@@ -804,7 +861,7 @@ checkFrameSkip:
 
 checkFrameStatus:
     ; Check if frame is over
-    ; HdmaStatus and DmaStatus are 1 
+    ; HdmaStatus and DmaStatus are 2 
     ; if frame switching is needed
     m_getHdmaStatus
     cmp #$02
@@ -889,7 +946,7 @@ resetStatus:
     jsr (FmvSource::getTileSize,x)
     ; Check if tile size is 0 -> Stop video
     cpy #$0000
-    beq stopVideo
+    beq goForceStopVideo
     m_setVramTileRemainingSize loadX
     bra allFrames
 
@@ -916,8 +973,12 @@ allFrames:
     jsr _DmaStreamBufferPrepare
     bra frameSkip
 
-stopVideo:
+goStopVideo:
     jsr stopVideo
+    bra frameSkip
+
+goForceStopVideo:
+    jsr forceStopVideo
 
 frameSkip:
     unsetThis_DP
@@ -951,7 +1012,7 @@ frameSkip:
 
     setThis_DP FmvObject
 
-    lda #FmvVideoStatus::STOPPING
+    lda #FmvVideoStatus::PAUSING
     sta FmvClass::videoStatus
 
     ; call method from Source Object
@@ -973,6 +1034,28 @@ frameSkip:
     setThis_DP FmvObject
 
     lda #FmvVideoStatus::STOPPING
+    sta FmvClass::videoStatus
+
+    ; call method from Source Object
+    ldx FmvClass::sourceObjectPtr
+    jsr (FmvSource::procStopVideo,x)
+
+    unsetThis_DP
+
+    ply
+    plx
+    pla
+    rts
+.endproc
+
+.proc forceStopVideo
+    pha
+    phx
+    phy
+
+    setThis_DP FmvObject
+
+    lda #FmvVideoStatus::STOPPED
     sta FmvClass::videoStatus
 
     ; call method from Source Object

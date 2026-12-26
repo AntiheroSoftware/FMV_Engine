@@ -12,4 +12,5 @@ convert/*.msu
 convert/converted
 convert/tmp
 
-movies
+movies/*
+!movies/test-hd_1920_1080_30fps.mp4
